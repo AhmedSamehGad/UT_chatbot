@@ -1,4 +1,3 @@
-# main.py - TWO SIMPLE FUNCTIONS VERSION
 import json
 from vosk import Model, KaldiRecognizer
 import sounddevice as sd
