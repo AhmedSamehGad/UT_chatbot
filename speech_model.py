@@ -232,7 +232,7 @@ def demo_your_functions():
     print("\n" + "=" * 50)
 
 # ==== START ====
-if _name_ == "_main_":
+if __name__ == "__main__":
     # Run demo first
     demo_your_functions()
     
