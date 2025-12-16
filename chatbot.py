@@ -1,8 +1,7 @@
-# smart_glasses_assistant_yolo_live.py
-
 import time
 from collections import Counter
 import cv2
+import pytesseract
 from ultralytics import YOLO
 
 from model import predict_label, classifier
@@ -10,152 +9,144 @@ from speech_model import speech_to_text, text_to_speech
 
 WAKE_WORD = "hey glasses"
 
-# Use pre-trained YOLOv8n model directly
+# =========================
+# TESSERACT PATH
+# Sets the location of the Tesseract OCR executable
+# =========================
+pytesseract.pytesseract.tesseract_cmd = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+
+# =========================
+# MODELS
+# Loads the pre-trained YOLOv8 model for object detection
+# =========================
 yolo_model = YOLO("yolov8n.pt")
 
 labels_dict = {
-    0: {
-        "response": "I'll describe your surroundings for you.",
-        "detail": ""
-    },
-    1: {
-        "response": "I'll read the text for you.",
-        "detail": "It says "
-    },
-    2: {
-        "response": "I'll identify objects around you.",
-        "detail": "I can see "
-    },
-    3: {
-        "response": "I'll check for obstacles.",
-        "detail": ""
-    }
+    0: "describe",
+    1: "read_text",
+    2: "objects",
+    3: "obstacles"
 }
 
-
 # =========================
-# YOLO object detection with live window
+# CAMERA
+# Opens the webcam and returns the VideoCapture object
 # =========================
-def detect_objects_from_camera(duration=5, conf=0.4):
-    cap = cv2.VideoCapture(0)
-    start = time.time()
-    detected_objects = []
-
+def open_camera(index=0):
+    cap = cv2.VideoCapture(index)
     if not cap.isOpened():
-        print("Cannot open camera. Check DroidCam or webcam connection.")
+        return None
+    return cap
+
+# =========================
+# YOLO OBJECT DETECTION
+# Captures video frames for a short duration and detects objects using YOLO
+# =========================
+def detect_objects(duration=5, conf=0.4):
+    cap = open_camera(0)
+    if cap is None:
         return []
+
+    detected = []
+    start = time.time()
 
     while time.time() - start < duration:
         ret, frame = cap.read()
         if not ret:
-            print("Failed to grab frame")
             break
 
         results = yolo_model(frame, conf=conf, verbose=False)
+
         for r in results:
-            boxes = r.boxes.xyxy.cpu().numpy()
-            classes = r.boxes.cls.cpu().numpy()
-            for box, cls in zip(boxes, classes):
-                x1, y1, x2, y2 = map(int, box)
-                label = yolo_model.names[int(cls)]
-                detected_objects.append(label)
-                # Draw bounding box
-                cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 2)
-                cv2.putText(frame, label, (x1, y1 - 10),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
-
-        cv2.imshow("Camera - YOLO Detection", frame)
-
-        if cv2.waitKey(1) & 0xFF == ord('q'):
-            break
+            for cls in r.boxes.cls:
+                detected.append(yolo_model.names[int(cls)])
 
     cap.release()
-    cv2.destroyAllWindows()
-    return detected_objects
-
+    return detected
 
 # =========================
-# Assistant functions
+# TEXT READING (OCR)
+# Captures a single image from the camera and extracts text using Tesseract
 # =========================
-def simulate_processing():
-    time.sleep(0.6)
+def read_text_from_camera():
+    cap = open_camera(0)
+    if cap is None:
+        return "I cannot access the camera."
 
+    time.sleep(1)
+    ret, frame = cap.read()
+    cap.release()
 
-def generate_response(user_input):
-    label = predict_label(user_input)
+    if not ret:
+        return "I could not capture an image."
 
-    if label not in labels_dict:
-        return "I did not understand. Please try again."
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    gray = cv2.threshold(gray, 150, 255, cv2.THRESH_BINARY)[1]
 
-    info = labels_dict[label]
-    response = info["response"] + " " + info["detail"]
+    text = pytesseract.image_to_string(gray)
+
+    if not text.strip():
+        return "I could not read any text."
+
+    return "It says: " + text.strip()
+
+# =========================
+# RESPONSE LOGIC
+# Decides what action to perform based on the predicted intent
+# =========================
+def generate_response(command):
+    label = predict_label(command)
 
     if label == 0:
-        # Use YOLO to detect objects in live camera feed
-        objects = detect_objects_from_camera(duration=5)
+        objects = detect_objects()
         if objects:
             counts = Counter(objects)
-            objects_desc = ', '.join([f"{obj} ({cnt})" for obj, cnt in counts.items()])
-            response += f"I see {objects_desc}."
-        else:
-            response += "I could not detect any objects."
+            return "I see " + ", ".join(f"{k} ({v})" for k, v in counts.items())
+        return "I could not detect any objects."
 
-    elif label == 1:
-        response += "Exit sign with safety instructions below."
-    elif label == 2:
-        response += "a chair, a table with a laptop, and a water bottle."
-    elif label == 3:
-        response += "The path is clear for five meters, then there is a small step."
+    if label == 1:
+        return read_text_from_camera()
 
-    # Add confidence message if text classifier is unsure
-    if hasattr(classifier, "get_confidence"):
-        try:
-            processed = classifier.preprocess_text(user_input)
-            encoded = classifier.vectorizer.transform([processed])
-            confidence = classifier.get_confidence(encoded)
-            if confidence < 0.5:
-                response += " I am not completely sure."
-        except:
-            pass
+    if label == 2:
+        return "I can identify objects around you."
 
-    return response
+    if label == 3:
+        return "The path seems clear."
 
+    return "I did not understand."
 
+# =========================
+# VOICE FLOW
+# Waits until the wake word is detected via speech recognition
+# =========================
 def wait_for_wake_word():
     while True:
         text = speech_to_text(timeout=4)
-        if not text:
-            continue
-
-        print("Heard:", text)
-
-        if WAKE_WORD in text.lower():
+        if text and WAKE_WORD in text.lower():
             text_to_speech("Yes. What do you need?")
             return
 
-
+# =========================
+# COMMAND LISTENER
+# Listens for the user's command after activation
+# =========================
 def listen_for_command():
     return speech_to_text(timeout=6)
 
-
 # =========================
-# Main loop
+# MAIN LOOP
+# Controls the full assistant workflow
 # =========================
 def main():
-    if classifier is None or classifier.model is None:
-        print("Warning: Model not loaded")
-
     print("Smart Glasses Assistant Started")
-    print("Say 'hey glasses' to activate")
-
     text_to_speech("Smart glasses assistant is ready")
 
     while True:
         wait_for_wake_word()
-
         command = listen_for_command()
+
         if not command:
-            text_to_speech("I did not hear any command")
+            text_to_speech("I did not hear anything.")
             continue
 
         print("Command:", command)
@@ -164,12 +155,9 @@ def main():
             text_to_speech("Goodbye. Stay safe.")
             break
 
-        simulate_processing()
         response = generate_response(command)
-
-        print("Chatbot:", response)
+        print("Assistant:", response)
         text_to_speech(response)
-
 
 if __name__ == "__main__":
     main()

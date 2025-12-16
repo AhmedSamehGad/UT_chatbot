@@ -107,4 +107,4 @@ if __name__ == "__main__":
         # Speak it back
         text_to_speech(f"You said: {text}")
     else:
-        print("No speech detected")
+        print("No speech detected") 
