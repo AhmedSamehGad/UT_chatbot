@@ -9,13 +9,13 @@ def main():
     args = parser.parse_args()
     
     classifier = SmartGlassesClassifier()
-    
+
     if args.retrain or not classifier.load_trained_model():
         print("Training model...")
-        accuracy = classifier.train()
+        accuracy = classifier.train(csv_path=args.csv)
         print(f"\nModel training completed with accuracy: {accuracy:.4f}")
     else:
-        print("Model already trained and loaded.")
+        print("Model already trained and loaded. Use --retrain to force a retrain.")
 
 if __name__ == "__main__":
     main()

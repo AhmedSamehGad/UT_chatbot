@@ -1,19 +1,36 @@
+import os
+import shutil
 import time
 from collections import Counter
+
 import cv2
 import pytesseract
 from ultralytics import YOLO
 
-from model import predict_label, classifier
+from model import predict_label
 from speech_model import speech_to_text, text_to_speech
 
 WAKE_WORD = "hey glasses"
 
 # =========================
 # TESSERACT PATH
-# Sets the location of the Tesseract OCR executable
+# Sets the location of the Tesseract OCR executable.
+# Order: the TESSERACT_CMD environment variable, then whatever `tesseract` is
+# on PATH, then the usual Windows installer location.
 # =========================
-pytesseract.pytesseract.tesseract_cmd = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+TESSERACT_CMD = (
+    os.environ.get("TESSERACT_CMD")
+    or shutil.which("tesseract")
+    or r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+)
+pytesseract.pytesseract.tesseract_cmd = TESSERACT_CMD
+
+# =========================
+# CAMERA
+# Index of the camera OpenCV opens. 0 is the first webcam; a phone running
+# DroidCam usually shows up as 1 or 2. Override with CAMERA_INDEX.
+# =========================
+CAMERA_INDEX = int(os.environ.get("CAMERA_INDEX", "0"))
 
 # =========================
 # MODELS
@@ -32,7 +49,7 @@ labels_dict = {
 # CAMERA
 # Opens the webcam and returns the VideoCapture object
 # =========================
-def open_camera(index=0):
+def open_camera(index=CAMERA_INDEX):
     cap = cv2.VideoCapture(index)
     if not cap.isOpened():
         return None
@@ -43,7 +60,7 @@ def open_camera(index=0):
 # Captures video frames for a short duration and detects objects using YOLO
 # =========================
 def detect_objects(duration=5, conf=0.4):
-    cap = open_camera(0)
+    cap = open_camera()
     if cap is None:
         return []
 
@@ -69,7 +86,7 @@ def detect_objects(duration=5, conf=0.4):
 # Captures a single image from the camera and extracts text using Tesseract
 # =========================
 def read_text_from_camera():
-    cap = open_camera(0)
+    cap = open_camera()
     if cap is None:
         return "I cannot access the camera."
 

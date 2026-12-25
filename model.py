@@ -4,7 +4,7 @@ import pickle
 import os
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.model_selection import StratifiedKFold, cross_val_score, train_test_split
+from sklearn.model_selection import cross_val_score, train_test_split
 from sklearn.metrics import classification_report, accuracy_score
 from sklearn.preprocessing import LabelEncoder
 import re
@@ -30,6 +30,14 @@ class SmartGlassesClassifier:
     
     def load_data(self, csv_path="dataset.csv"):
         """Load and preprocess the dataset"""
+        if not os.path.exists(csv_path):
+            raise FileNotFoundError(
+                f"Training data not found at {csv_path}. The dataset this model "
+                "was trained on is not part of this repository. Pass a CSV with "
+                "'command' and 'label' columns, or use the committed "
+                "smart_glasses_model.pkl, which needs no training data."
+            )
+
         try:
             df = pd.read_csv(csv_path)
             print(f"Dataset loaded: {len(df)} samples")
@@ -52,10 +60,10 @@ class SmartGlassesClassifier:
             print(f"Error loading dataset: {e}")
             raise
     
-    def train(self, df=None):
+    def train(self, df=None, csv_path="dataset.csv"):
         """Train the model with enhanced features"""
         if df is None:
-            df = self.load_data()
+            df = self.load_data(csv_path)
         
         # Create features
         self.vectorizer = TfidfVectorizer(
@@ -124,7 +132,12 @@ class SmartGlassesClassifier:
     def predict_label(self, user_input):
         """Predict label for user input with fallback mechanism"""
         if self.model is None or self.vectorizer is None:
-            self.load_trained_model()
+            if not self.load_trained_model():
+                raise RuntimeError(
+                    "No intent model is loaded and no training data was found. "
+                    "Keep smart_glasses_model.pkl next to the code, or train one "
+                    "with: python train.py --csv <your.csv> --retrain"
+                )
         
         # Preprocess input
         processed_input = self.preprocess_text(user_input)
@@ -172,7 +185,9 @@ class SmartGlassesClassifier:
     
     def get_confidence(self, encoded_input):
         """Get prediction confidence"""
-        distances, indices = self.model.kneighbors(encoded_input, n_neighbors=3)
+        # Never ask for more neighbours than the model was trained on.
+        n_neighbors = min(3, self.model.n_samples_fit_)
+        distances, indices = self.model.kneighbors(encoded_input, n_neighbors=n_neighbors)
         
         if len(distances[0]) == 0:
             return 0
@@ -226,7 +241,7 @@ class SmartGlassesClassifier:
         print(f"Model saved to {self.model_path}")
     
     def load_trained_model(self):
-        """Load a trained model"""
+        """Load a trained model. Returns True when a model was loaded."""
         if os.path.exists(self.model_path):
             with open(self.model_path, 'rb') as f:
                 model_data = pickle.load(f)
@@ -238,9 +253,10 @@ class SmartGlassesClassifier:
             self.labels = model_data['labels']
             
             print(f"Model loaded from {self.model_path}")
-        else:
-            print("No trained model found. Training new model...")
-            self.train()
+            return True
+
+        print("No trained model found.")
+        return False
 
 
 # Initialize and train the model

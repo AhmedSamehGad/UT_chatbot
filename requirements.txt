@@ -1,6 +1,19 @@
+# Intent classifier. smart_glasses_model.pkl was pickled with scikit-learn
+# 1.8.0; other versions load it with a version warning.
+numpy
+pandas
+scikit-learn==1.8.0
+
+# Camera and OCR. Tesseract itself is a separate system install, not a pip
+# package: https://github.com/tesseract-ocr/tesseract
+opencv-python
+pytesseract
+
+# Object detection (brings PyTorch with it)
+ultralytics
+
+# Speech. The Vosk model is a separate download, not a pip package:
+# https://alphacephei.com/vosk/models
 vosk
 sounddevice
 pyttsx3
-pyaudio
-scikit-learn
-numpy
